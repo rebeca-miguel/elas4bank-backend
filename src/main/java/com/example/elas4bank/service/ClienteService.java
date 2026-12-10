@@ -35,11 +35,6 @@ public class ClienteService {
         if (clienteRepository.existsByEmail(dto.email())){
             throw new RegraNegocioException("Já existe um cliente cadastrado com este e-mail.");
         }
-        int idade = Period.between(dto.dataNascimento(), LocalDate.now()).getYears();
-
-        if (idade < 18) {
-            throw new RegraNegocioException("O cliente deve ter pelo menos 18 anos.");
-        }
 
         Cliente cliente = new Cliente();
         cliente.setNome(dto.nome());

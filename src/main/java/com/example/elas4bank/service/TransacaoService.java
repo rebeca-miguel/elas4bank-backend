@@ -5,6 +5,7 @@ import com.example.elas4bank.dto.TransacaoResponseDTO;
 import com.example.elas4bank.exception.RecursoNaoEncontradoException;
 import com.example.elas4bank.exception.RegraNegocioException;
 import com.example.elas4bank.model.Conta;
+import com.example.elas4bank.model.TipoTransacao;
 import com.example.elas4bank.model.Transacao;
 import com.example.elas4bank.repository.ContaRepository;
 import com.example.elas4bank.repository.TransacaoRepository;
@@ -58,7 +59,14 @@ public class TransacaoService {
                 if (origem.getId().equals(destino.getId())) {
                     throw new RegraNegocioException("A conta de origem e a de destino devem ser diferentes.");
                 }
-                verificarFraude(origem, valor);
+                if (dto.foiAprovadaPeloAtendente()) {
+                    // A atendente confirmou identidade e autorização: a transferência não passa pelo antifraude.
+                    if (dto.canalAprovacao() == null) {
+                        throw new RegraNegocioException("Informe o canal em que a cliente confirmou a operação (PRESENCIAL ou TELEFONE).");
+                    }
+                } else {
+                    verificarFraude(origem, valor);
+                }
                 debitar(origem, valor);
                 destino.setSaldo(destino.getSaldo().add(valor));
             }
@@ -67,8 +75,17 @@ public class TransacaoService {
         if (origem != null) contaRepository.save(origem);
         if (destino != null) contaRepository.save(destino);
 
-        Transacao transacao = new Transacao(dto.tipo(), valor, dto.descricao(), origem, destino);
+        Transacao transacao = new Transacao(dto.tipo(), valor, descricaoFinal(dto), origem, destino);
         return TransacaoResponseDTO.fromEntity(transacaoRepository.save(transacao));
+    }
+
+    /** Registra no extrato quando a operação foi aprovada pela atendente, e por qual canal. */
+    private String descricaoFinal(TransacaoRequestDTO dto) {
+        if (dto.tipo() != TipoTransacao.TRANSFERENCIA || !dto.foiAprovadaPeloAtendente()) {
+            return dto.descricao();
+        }
+        String marca = "Aprovada pela atendente (" + dto.canalAprovacao() + ")";
+        return (dto.descricao() == null || dto.descricao().isBlank()) ? marca : dto.descricao() + " – " + marca;
     }
 
     public List<Transacao> extrato(Long contaId) {

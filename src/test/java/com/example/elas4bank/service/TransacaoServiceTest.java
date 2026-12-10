@@ -4,6 +4,7 @@ import com.example.elas4bank.dto.TransacaoRequestDTO;
 import com.example.elas4bank.dto.TransacaoResponseDTO;
 import com.example.elas4bank.exception.RecursoNaoEncontradoException;
 import com.example.elas4bank.exception.RegraNegocioException;
+import com.example.elas4bank.model.CanalAprovacao;
 import com.example.elas4bank.model.Conta;
 import com.example.elas4bank.model.TipoTransacao;
 import com.example.elas4bank.model.Transacao;
@@ -143,5 +144,40 @@ class TransacaoServiceTest {
         service.processar(saque("10.00"));
 
         verify(antifraudeService, never()).avaliar(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Atendente: transferência aprovada por telefone não passa pelo antifraude e fica marcada no extrato")
+    void transferenciaAprovadaPeloAtendente() {
+        when(antifraudeService.avaliar(any(), any(), any())).thenReturn(Optional.of("motivo de teste"));
+
+        TransacaoResponseDTO resposta = service.processar(new TransacaoRequestDTO(
+                TipoTransacao.TRANSFERENCIA, new BigDecimal("80.00"), null, "078884", "421076", true, CanalAprovacao.TELEFONE));
+
+        assertThat(origem.getSaldo()).isEqualByComparingTo("20.00");
+        assertThat(destino.getSaldo()).isEqualByComparingTo("80.00");
+        assertThat(resposta.descricao()).isEqualTo("Aprovada pela atendente (TELEFONE)");
+        verify(antifraudeService, never()).avaliar(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Atendente: aprovação sem canal de confirmação é recusada e o saldo não muda")
+    void aprovacaoSemCanalERecusada() {
+        assertThatThrownBy(() -> service.processar(new TransacaoRequestDTO(
+                TipoTransacao.TRANSFERENCIA, new BigDecimal("80.00"), null, "078884", "421076", true, null)))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("canal");
+
+        assertThat(origem.getSaldo()).isEqualByComparingTo("100.00");
+        assertThat(destino.getSaldo()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("Atendente: aprovação não dispensa o saldo")
+    void aprovacaoNaoDispensaSaldo() {
+        assertThatThrownBy(() -> service.processar(new TransacaoRequestDTO(
+                TipoTransacao.TRANSFERENCIA, new BigDecimal("100.01"), null, "078884", "421076", true, CanalAprovacao.PRESENCIAL)))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessage("Saldo insuficiente.");
     }
 }
